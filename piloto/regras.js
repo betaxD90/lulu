@@ -1,22 +1,180 @@
-(function(root){
-const specials=[['E1','Engole o Lixo','attack'],['E2','Engole o Lixo','attack'],['E3','Engole o Lixo','attack'],['S1','Só Duas','reaction'],['S2','Só Duas','reaction'],['Q1','Queima de Arquivo','action'],['C1','Escolhe Aí','action'],['C2','Escolhe Aí','action'],['U1','Uma de Cada Vez','action'],['U2','Uma de Cada Vez','action'],['T1','Troca Suja','action'],['T2','Troca Suja','action'],['T3','Troca Suja','action'],['M1','Mostra a Mão','action'],['M2','Mostra a Mão','action'],['V1','Volta pro Remetente','reaction']];
-const symbols=['Círculo','Quadrado','Triângulo','Estrela'];
-function createDeck(){return [...symbols.flatMap((symbol,s)=>Array.from({length:8},(_,i)=>({id:'N'+s+'-'+i,kind:'common',name:symbol,symbol}))),...specials.map(([id,name,type])=>({id,kind:type,name}))]}
-function createGame({playerCount,deck=createDeck(),firstPlayer=0}){if(!Number.isInteger(playerCount)||playerCount<2||playerCount>4)throw Error('São necessários 2 a 4 jogadores.');if(!Number.isInteger(firstPlayer)||firstPlayer<0||firstPlayer>=playerCount)throw Error('Jogador inicial inválido.');if(!Array.isArray(deck)||deck.length!==48||new Set(deck.map(c=>c.id)).size!==48)throw Error('O baralho deve conter 48 cartas com IDs únicos.');let hands=Array.from({length:playerCount},()=>[]);deck.forEach((c,i)=>{if(i<playerCount*7)hands[i%playerCount].push(c.id)});return {cards:Object.fromEntries(deck.map(c=>[c.id,c])),hands,discard:[],reserve:deck.slice(playerCount*7).map(c=>c.id),removed:[],turn:firstPlayer,turnNumber:1,pending:null,blocks:Array(playerCount).fill(null),winner:null}}
-function applyMove(input,move,random=Math.random){let s=structuredClone(input),ev=[],p=move.playerId;if(s.winner!==null)throw Error('A partida terminou.');if(s.pending&& !['react','accept','choose'].includes(move.type))throw Error('Aguarde a decisão pendente.');const decisionId=s.pending?.kind==='show'?s.pending.attackerId:s.pending?.targetId;if(p!==s.turn&&!(s.pending&&p===decisionId))throw Error('Não é seu turno.');if(!Number.isInteger(p)||p<0||p>=s.hands.length)throw Error('Jogador inválido.');const hand=s.hands[p],card=id=>s.cards[id],take=id=>{let i=hand.indexOf(id);if(i<0)throw Error('Carta não está na sua mão.');hand.splice(i,1);return id},put=(id,who)=>s.discard.push({cardId:id,playerId:who}),finish=()=>{let b=s.blocks[s.turn];if(b){put(b.cardId,b.owner);s.blocks[s.turn]=null}let w=s.hands.findIndex(h=>!h.length);if(w>=0)s.winner=w;else{s.turn=(s.turn+1)%s.hands.length;s.turnNumber++}};
-if(move.type==='discard'){put(take(move.cardId),p);finish()}
-else if(move.type==='pair'){if(s.blocks[p])throw Error('Você está impedido de baixar pares neste turno.');let [a,b]=move.cardIds;if(a===b||card(a)?.kind!=='common'||card(b)?.kind!=='common'||card(a).symbol!==card(b).symbol)throw Error('Escolha um par comum do mesmo símbolo.');take(a);take(b);put(a,p);put(b,p);finish()}
-else if(move.type==='play'){let c=card(move.cardId);if(!hand.includes(move.cardId)||!c)throw Error('Carta inválida.');let t=move.targetId;if(c.name==='Engole o Lixo'){if(!Number.isInteger(t)||t<0||t>=s.hands.length||t===p)throw Error('Escolha um adversário válido.');let packet=s.discard.slice().reverse().filter(x=>x.playerId!==t).slice(0,5).map(x=>x.cardId);if(!packet.length)throw Error('Não há cartas elegíveis.');take(c.id);s.pending={kind:'engole',attackerId:p,targetId:t,cardId:c.id,packetIds:packet}}
-else if(c.name==='Queima de Arquivo'){let chosen=move.selectedIds||[];if(chosen.length<1||chosen.length>2||new Set(chosen).size!==chosen.length)throw Error('Escolha uma ou duas cartas.');take(c.id);let allowed=s.discard.slice(-5).map(x=>x.cardId);for(let id of chosen){if(!allowed.includes(id))throw Error('Escolha entre as cinco mais recentes.');s.discard.splice(s.discard.findIndex(x=>x.cardId===id),1);s.removed.push(id)}put(c.id,p);finish()}
-else if(c.name==='Escolhe Aí'){let ids=move.selectedIds||[];if(!Number.isInteger(t)||t<0||t>=s.hands.length||t===p||ids.length!==2||new Set(ids).size!==2||ids.some(id=>id===c.id||!hand.includes(id)))throw Error('Escolha duas cartas da mão.');take(c.id);s.pending={kind:'choose',attackerId:p,targetId:t,cardId:c.id,offeredIds:ids}}
-else if(c.name==='Uma de Cada Vez'){if(!Number.isInteger(t)||t<0||t>=s.hands.length||t===p)throw Error('Escolha um adversário válido.');if(s.blocks[t])throw Error('Alvo já está bloqueado.');take(c.id);s.blocks[t]={cardId:c.id,owner:p};finish()}
-else if(c.name==='Troca Suja'){let offer=move.selectedIds?.[0],th=s.hands[t];if(!Number.isInteger(t)||t<0||t>=s.hands.length||t===p||!th?.length||!hand.includes(offer)||offer===c.id)throw Error('Alvo/oferta inválidos.');take(c.id);take(offer);let got=th.splice(Math.floor(random()*th.length),1)[0];hand.push(got);th.push(offer);put(c.id,p);finish()}
-else if(c.name==='Mostra a Mão'){if(!Number.isInteger(t)||t<0||t>=s.hands.length||t===p)throw Error('Escolha um adversário válido.');take(c.id);s.pending={kind:'show',attackerId:p,targetId:t,cardId:c.id,revealedIds:[...s.hands[t]]}}
-else throw Error('Use reações no momento indicado.')}
-else if(move.type==='accept'||move.type==='react'){let q=s.pending;if(!q||p!==q.targetId)throw Error('Não há reação disponível.');let reaction=move.type==='react'?take(move.cardId):null;if(reaction&&!['Só Duas','Volta pro Remetente'].includes(card(reaction).name))throw Error('Reação inválida.');if(reaction&&card(reaction).name==='Só Duas'&&q.packetIds.length<3)throw Error('Só Duas exige três cartas.');let recipient=q.targetId,ids=q.packetIds;if(reaction&&card(reaction).name==='Só Duas')ids=ids.slice(0,2);if(reaction&&card(reaction).name==='Volta pro Remetente')recipient=q.attackerId;let entries=new Set(ids);s.discard=s.discard.filter(x=>!entries.has(x.cardId));s.hands[recipient].push(...ids);put(q.cardId,q.attackerId);if(reaction)put(reaction,p);ev.push({type:'engole-resolvido',turnNumber:s.turnNumber,cardId:q.cardId,attackerId:q.attackerId,targetId:q.targetId,reactionCardId:reaction,recipientId:recipient,receivedIds:ids});s.pending=null;finish()}
-else if(move.type==='choose'){let q=s.pending;if(!q||p!==(q.kind==='show'?q.attackerId:q.targetId))throw Error('Escolha indisponível.');if(q.kind==='choose'){if(new Set(q.offeredIds).size!==2||!q.offeredIds.includes(move.cardId))throw Error('Escolha uma das cartas oferecidas.');let other=q.offeredIds.find(x=>x!==move.cardId);s.hands[p].push(takeFromOther(s.hands[q.attackerId],move.cardId));hand.push(other);put(q.cardId,q.attackerId)}else{put(q.cardId,q.attackerId);const actorHand=s.hands[q.attackerId];if(move.cardId){if(!actorHand.includes(move.cardId)||card(move.cardId).kind!=='common'||!q.revealedIds.some(x=>card(x).kind==='common'&&card(x).symbol===card(move.cardId).symbol))throw Error('Carta sem símbolo compatível.');put(takeFromOther(actorHand,move.cardId),q.attackerId)}}s.pending=null;finish()}
-else throw Error('Jogada inválida.');return {state:s,events:ev}}
-function takeFromOther(h,id){let i=h.indexOf(id);if(i<0)throw Error('Carta não disponível.');return h.splice(i,1)[0]}
-const api={createDeck,createGame,applyMove};root.LuluRules=api;if(typeof module!=='undefined')module.exports=api
-})(globalThis);
+(function (root) {
+  const specials = [
+    ['E1', 'Engole o Lixo', 'attack'], ['E2', 'Engole o Lixo', 'attack'], ['E3', 'Engole o Lixo', 'attack'],
+    ['S1', 'Só Duas', 'reaction'], ['S2', 'Só Duas', 'reaction'], ['Q1', 'Queima de Arquivo', 'action'],
+    ['C1', 'Escolhe Aí', 'action'], ['C2', 'Escolhe Aí', 'action'], ['U1', 'Uma de Cada Vez', 'action'],
+    ['U2', 'Uma de Cada Vez', 'action'], ['T1', 'Troca Suja', 'action'], ['T2', 'Troca Suja', 'action'],
+    ['T3', 'Troca Suja', 'action'], ['M1', 'Mostra a Mão', 'action'], ['M2', 'Mostra a Mão', 'action'],
+    ['V1', 'Volta pro Remetente', 'reaction']
+  ];
+  const symbols = ['Círculo', 'Quadrado', 'Triângulo', 'Estrela'];
 
+  function createDeck() {
+    const common = symbols.flatMap((symbol, index) =>
+      Array.from({ length: 8 }, (_, copy) => ({ id: `N${index}-${copy}`, kind: 'common', name: symbol, symbol }))
+    );
+    return [...common, ...specials.map(([id, name, kind]) => ({ id, name, kind }))];
+  }
+
+  function createGame({ playerCount, deck = createDeck(), firstPlayer = 0 }) {
+    if (!Number.isInteger(playerCount) || playerCount < 2 || playerCount > 4) throw Error('São necessários 2 a 4 jogadores.');
+    if (!Number.isInteger(firstPlayer) || firstPlayer < 0 || firstPlayer >= playerCount) throw Error('Jogador inicial inválido.');
+    if (!Array.isArray(deck) || deck.length !== 48 || new Set(deck.map(card => card.id)).size !== 48) throw Error('O baralho deve conter 48 cartas com IDs únicos.');
+    const hands = Array.from({ length: playerCount }, () => []);
+    deck.forEach((card, index) => { if (index < playerCount * 7) hands[index % playerCount].push(card.id); });
+    return {
+      cards: Object.fromEntries(deck.map(card => [card.id, card])), hands, discard: [],
+      reserve: deck.slice(playerCount * 7).map(card => card.id), removed: [], turn: firstPlayer,
+      turnNumber: 1, pending: null, blocks: Array(playerCount).fill(null), winner: null
+    };
+  }
+
+  function applyMove(input, move, random = Math.random) {
+    const state = structuredClone(input);
+    const events = [];
+    const { type, playerId } = move;
+    if (state.winner !== null) throw Error('A partida terminou.');
+    if (!Number.isInteger(playerId) || playerId < 0 || playerId >= state.hands.length) throw Error('Jogador inválido.');
+
+    const pending = state.pending;
+    if (pending) {
+      const actor = pending.kind === 'show' ? pending.attackerId : pending.targetId;
+      if (playerId !== actor) throw Error(pending.kind === 'engole' ? 'Não há reação disponível.' : 'Escolha indisponível para este jogador.');
+      const accepted = pending.kind === 'engole' ? ['accept', 'react'] : ['choose'];
+      if (!accepted.includes(type)) throw Error(pending.kind === 'engole' ? 'Aguarde a reação ao ataque.' : 'Escolha uma das opções disponíveis.');
+    } else {
+      if (playerId !== state.turn) throw Error('Não é seu turno.');
+      if (!['discard', 'pair', 'play'].includes(type)) throw Error('Jogada inválida para o turno comum.');
+    }
+
+    const hand = state.hands[playerId];
+    const card = id => state.cards[id];
+    const take = id => {
+      const index = hand.indexOf(id);
+      if (index < 0) throw Error('Carta não está na sua mão.');
+      hand.splice(index, 1);
+      return id;
+    };
+    const put = (id, owner) => state.discard.push({ cardId: id, playerId: owner });
+    const finish = () => {
+      const block = state.blocks[state.turn];
+      if (block) { put(block.cardId, block.owner); state.blocks[state.turn] = null; }
+      const winner = state.hands.findIndex(cards => cards.length === 0);
+      if (winner >= 0) state.winner = winner;
+      else { state.turn = (state.turn + 1) % state.hands.length; state.turnNumber++; }
+    };
+    const validTarget = target => Number.isInteger(target) && target >= 0 && target < state.hands.length && target !== playerId;
+
+    if (type === 'discard') {
+      put(take(move.cardId), playerId);
+      finish();
+    } else if (type === 'pair') {
+      const ids = move.cardIds;
+      if (!Array.isArray(ids) || ids.length !== 2 || ids[0] === ids[1]) throw Error('Escolha exatamente duas cartas distintas para o par.');
+      if (state.blocks[playerId]) throw Error('Você está impedido de baixar pares neste turno.');
+      if (ids.some(id => card(id)?.kind !== 'common') || card(ids[0]).symbol !== card(ids[1]).symbol) throw Error('Escolha um par comum do mesmo símbolo.');
+      for (const id of ids) take(id);
+      for (const id of ids) put(id, playerId);
+      finish();
+    } else if (type === 'play') {
+      const played = card(move.cardId);
+      if (!played || !hand.includes(move.cardId) || played.kind === 'common' || played.kind === 'reaction') throw Error('Carta especial de ação inválida.');
+      const target = move.targetId;
+
+      if (played.name === 'Engole o Lixo') {
+        if (!validTarget(target)) throw Error('Escolha um adversário válido.');
+        const packetIds = state.discard.slice().reverse().filter(entry => entry.playerId !== target).slice(0, 5).map(entry => entry.cardId);
+        if (!packetIds.length) throw Error('Não há cartas elegíveis.');
+        take(played.id);
+        state.pending = { kind: 'engole', attackerId: playerId, targetId: target, cardId: played.id, packetIds };
+      } else if (played.name === 'Queima de Arquivo') {
+        const ids = move.selectedIds;
+        if (!Array.isArray(ids) || ids.length < 1 || ids.length > 2 || new Set(ids).size !== ids.length) throw Error('Escolha uma ou duas cartas distintas.');
+        const allowed = state.discard.slice(-5).map(entry => entry.cardId);
+        if (ids.some(id => !allowed.includes(id))) throw Error('Escolha entre as cinco mais recentes.');
+        take(played.id);
+        for (const id of ids) { state.discard.splice(state.discard.findIndex(entry => entry.cardId === id), 1); state.removed.push(id); }
+        put(played.id, playerId);
+        finish();
+      } else if (played.name === 'Escolhe Aí') {
+        const ids = move.selectedIds;
+        if (!validTarget(target) || !Array.isArray(ids) || ids.length !== 2 || new Set(ids).size !== 2 || ids.some(id => !hand.includes(id) || id === played.id)) throw Error('Escolha um alvo e duas cartas distintas da mão.');
+        take(played.id);
+        state.pending = { kind: 'choose', attackerId: playerId, targetId: target, cardId: played.id, offeredIds: [...ids] };
+      } else if (played.name === 'Uma de Cada Vez') {
+        if (!validTarget(target)) throw Error('Escolha um adversário válido.');
+        if (state.blocks[target]) throw Error('Alvo já está bloqueado.');
+        take(played.id);
+        state.blocks[target] = { cardId: played.id, owner: playerId };
+        finish();
+      } else if (played.name === 'Troca Suja') {
+        const ids = move.selectedIds;
+        if (!validTarget(target) || !Array.isArray(ids) || ids.length !== 1 || ids[0] === played.id || !hand.includes(ids[0]) || !state.hands[target].length) throw Error('Escolha um alvo e exatamente uma carta de oferta válida.');
+        const targetHand = state.hands[target];
+        const originalTargetCount = targetHand.length;
+        const offer = ids[0];
+        take(played.id); take(offer);
+        const received = targetHand.splice(Math.floor(random() * originalTargetCount), 1)[0];
+        hand.push(received); targetHand.push(offer); put(played.id, playerId);
+        finish();
+      } else if (played.name === 'Mostra a Mão') {
+        if (!validTarget(target)) throw Error('Escolha um adversário válido.');
+        take(played.id);
+        state.pending = { kind: 'show', attackerId: playerId, targetId: target, cardId: played.id, revealedIds: [...state.hands[target]] };
+      } else {
+        throw Error('Use reações no momento indicado.');
+      }
+    } else if (type === 'accept' || type === 'react') {
+      const action = state.pending;
+      if (action?.kind !== 'engole' || playerId !== action.targetId) throw Error('Não há reação disponível.');
+      let reactionId = null;
+      if (type === 'react') {
+        reactionId = take(move.cardId);
+        if (!['Só Duas', 'Volta pro Remetente'].includes(card(reactionId)?.name)) throw Error('Reação inválida.');
+        if (card(reactionId).name === 'Só Duas' && action.packetIds.length < 3) throw Error('Só Duas exige três cartas.');
+      }
+      let recipientId = action.targetId;
+      let receivedIds = action.packetIds;
+      if (reactionId && card(reactionId).name === 'Só Duas') receivedIds = action.packetIds.slice(0, 2);
+      if (reactionId && card(reactionId).name === 'Volta pro Remetente') recipientId = action.attackerId;
+      const collected = new Set(receivedIds);
+      state.discard = state.discard.filter(entry => !collected.has(entry.cardId));
+      state.hands[recipientId].push(...receivedIds);
+      put(action.cardId, action.attackerId);
+      if (reactionId) put(reactionId, playerId);
+      events.push({ type: 'engole-resolvido', turnNumber: state.turnNumber, cardId: action.cardId, attackerId: action.attackerId, targetId: action.targetId, reactionCardId: reactionId, recipientId, receivedIds: [...receivedIds] });
+      state.pending = null;
+      finish();
+    } else if (type === 'choose') {
+      const action = state.pending;
+      if (action.kind === 'choose') {
+        if (!action.offeredIds.includes(move.cardId)) throw Error('Escolha uma das cartas oferecidas.');
+        const received = takeFromOther(state.hands[action.attackerId], move.cardId);
+        hand.push(received);
+        put(action.cardId, action.attackerId);
+      } else if (action.kind === 'show') {
+        put(action.cardId, action.attackerId);
+        if (move.cardId !== null) {
+          const played = card(move.cardId);
+          const compatible = action.revealedIds.some(id => card(id)?.kind === 'common' && card(id).symbol === played?.symbol);
+          if (!hand.includes(move.cardId) || played?.kind !== 'common' || !compatible) throw Error('Carta sem símbolo compatível.');
+          put(take(move.cardId), action.attackerId);
+        }
+      }
+      state.pending = null;
+      finish();
+    }
+
+    return { state, events };
+  }
+
+  function takeFromOther(cards, id) {
+    const index = cards.indexOf(id);
+    if (index < 0) throw Error('Carta não disponível.');
+    return cards.splice(index, 1)[0];
+  }
+
+  const api = { createDeck, createGame, applyMove };
+  root.LuluRules = api;
+  if (typeof module !== 'undefined') module.exports = api;
+})(globalThis);
