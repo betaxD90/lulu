@@ -19,6 +19,9 @@
 
 ## Verificação do protótipo
 
+**Checagem automatizada em 30/11/2026:** 16 testes de regras passaram com Node.js. Os dois desfechos da rodada de exemplo foram simulados pela engine. A inspeção visual direta do arquivo local no navegador ainda precisa ser feita manualmente.
+
+
 - [ ] Abrir `index.html` diretamente no navegador.
 - [ ] Nova partida com 2, 3 e 4 pessoas; confirmar 7 cartas e turno em sentido horário.
 - [ ] Descartar carta, baixar par, descartar especial sem efeito e confirmar vitória.
