@@ -19,7 +19,7 @@
 
 ## Verificação do protótipo
 
-**Checagem automatizada em 30/11/2026:** 16 testes de regras passaram com Node.js. Os dois desfechos da rodada de exemplo foram simulados pela engine. A inspeção visual direta do arquivo local no navegador ainda precisa ser feita manualmente.
+**Checagem automatizada em 30/11/2026:** 22 testes de regras passaram com Node.js. Os dois desfechos da rodada de exemplo foram simulados pela engine. A inspeção visual direta do arquivo local no navegador ainda precisa ser feita manualmente.
 
 
 - [ ] Abrir `index.html` diretamente no navegador.
@@ -33,10 +33,10 @@
 
 ## Casos montados da especificação
 
-- [ ] Pacote e ordem: duelo e quatro pessoas, com as três respostas possíveis.
+- [x] Pacote e ordem: cenários automatizados do duelo e de quatro pessoas conferem alvos ignorados e ordem.
 - [ ] Limites da reação: duas elegíveis e três elegíveis para Só Duas.
 - [ ] Vitória com efeito pendente: reação final durante Uma de Cada Vez.
-- [ ] Ciclo no duelo: E1, E2 e E3 alternados por seis ataques.
+- [x] Ciclo no duelo: E1, E2 e E3 alternados por seis ataques, com retorno ao estado inicial.
 
 ## Conversa ao fim da partida
 
