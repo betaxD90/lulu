@@ -8,12 +8,22 @@
     ['V1', 'Volta pro Remetente', 'reaction']
   ];
   const symbols = ['Círculo', 'Quadrado', 'Triângulo', 'Estrela'];
+  const requirementsByName = {
+    'Engole o Lixo': { target: 'opponent' },
+    'Só Duas': { reaction: true, minimumPacket: 3 },
+    'Queima de Arquivo': { discardMin: 1, discardMax: 2 },
+    'Escolhe Aí': { target: 'opponent', offerCount: 2 },
+    'Uma de Cada Vez': { target: 'opponent' },
+    'Troca Suja': { target: 'opponent', offerCount: 1 },
+    'Mostra a Mão': { target: 'opponent' },
+    'Volta pro Remetente': { reaction: true }
+  };
 
   function createDeck() {
     const common = symbols.flatMap((symbol, index) =>
       Array.from({ length: 8 }, (_, copy) => ({ id: `N${index}-${copy}`, kind: 'common', name: symbol, symbol }))
     );
-    return [...common, ...specials.map(([id, name, kind]) => ({ id, name, kind }))];
+    return [...common, ...specials.map(([id, name, kind]) => ({ id, name, kind, requirements: { ...requirementsByName[name] } }))];
   }
 
   function createGame({ playerCount, deck = createDeck(), firstPlayer = 0 }) {
@@ -80,16 +90,22 @@
       const played = card(move.cardId);
       if (!played || !hand.includes(move.cardId) || played.kind === 'common' || played.kind === 'reaction') throw Error('Carta especial de ação inválida.');
       const target = move.targetId;
+      const requirements = played.requirements || {};
+      if (requirements.target === 'opponent' && !validTarget(target)) throw Error('Escolha um adversário válido.');
+      if (requirements.offerCount !== undefined && (!Array.isArray(move.selectedIds) || move.selectedIds.length !== requirements.offerCount || new Set(move.selectedIds).size !== requirements.offerCount || move.selectedIds.some(id => id === played.id || !hand.includes(id)))) {
+        throw Error(`Escolha exatamente ${requirements.offerCount} carta${requirements.offerCount === 1 ? '' : 's'} de oferta válidas.`);
+      }
+      if (requirements.discardMin !== undefined && (!Array.isArray(move.selectedIds) || move.selectedIds.length < requirements.discardMin || move.selectedIds.length > requirements.discardMax || new Set(move.selectedIds).size !== move.selectedIds.length)) {
+        throw Error(`Escolha de ${requirements.discardMin} a ${requirements.discardMax} cartas distintas do descarte.`);
+      }
 
       if (played.name === 'Engole o Lixo') {
-        if (!validTarget(target)) throw Error('Escolha um adversário válido.');
         const packetIds = state.discard.slice().reverse().filter(entry => entry.playerId !== target).slice(0, 5).map(entry => entry.cardId);
         if (!packetIds.length) throw Error('Não há cartas elegíveis.');
         take(played.id);
         state.pending = { kind: 'engole', attackerId: playerId, targetId: target, cardId: played.id, packetIds };
       } else if (played.name === 'Queima de Arquivo') {
         const ids = move.selectedIds;
-        if (!Array.isArray(ids) || ids.length < 1 || ids.length > 2 || new Set(ids).size !== ids.length) throw Error('Escolha uma ou duas cartas distintas.');
         const allowed = state.discard.slice(-5).map(entry => entry.cardId);
         if (ids.some(id => !allowed.includes(id))) throw Error('Escolha entre as cinco mais recentes.');
         take(played.id);
@@ -98,18 +114,16 @@
         finish();
       } else if (played.name === 'Escolhe Aí') {
         const ids = move.selectedIds;
-        if (!validTarget(target) || !Array.isArray(ids) || ids.length !== 2 || new Set(ids).size !== 2 || ids.some(id => !hand.includes(id) || id === played.id)) throw Error('Escolha um alvo e duas cartas distintas da mão.');
         take(played.id);
         state.pending = { kind: 'choose', attackerId: playerId, targetId: target, cardId: played.id, offeredIds: [...ids] };
       } else if (played.name === 'Uma de Cada Vez') {
-        if (!validTarget(target)) throw Error('Escolha um adversário válido.');
         if (state.blocks[target]) throw Error('Alvo já está bloqueado.');
         take(played.id);
         state.blocks[target] = { cardId: played.id, owner: playerId };
         finish();
       } else if (played.name === 'Troca Suja') {
         const ids = move.selectedIds;
-        if (!validTarget(target) || !Array.isArray(ids) || ids.length !== 1 || ids[0] === played.id || !hand.includes(ids[0]) || !state.hands[target].length) throw Error('Escolha um alvo e exatamente uma carta de oferta válida.');
+        if (!state.hands[target].length) throw Error('Escolha um alvo com cartas na mão.');
         const targetHand = state.hands[target];
         const originalTargetCount = targetHand.length;
         const offer = ids[0];
@@ -118,7 +132,6 @@
         hand.push(received); targetHand.push(offer); put(played.id, playerId);
         finish();
       } else if (played.name === 'Mostra a Mão') {
-        if (!validTarget(target)) throw Error('Escolha um adversário válido.');
         take(played.id);
         state.pending = { kind: 'show', attackerId: playerId, targetId: target, cardId: played.id, revealedIds: [...state.hands[target]] };
       } else {
@@ -130,8 +143,9 @@
       let reactionId = null;
       if (type === 'react') {
         reactionId = take(move.cardId);
-        if (!['Só Duas', 'Volta pro Remetente'].includes(card(reactionId)?.name)) throw Error('Reação inválida.');
-        if (card(reactionId).name === 'Só Duas' && action.packetIds.length < 3) throw Error('Só Duas exige três cartas.');
+        const reactionRequirements = card(reactionId)?.requirements;
+        if (!reactionRequirements?.reaction) throw Error('Reação inválida.');
+        if (reactionRequirements.minimumPacket && action.packetIds.length < reactionRequirements.minimumPacket) throw Error('Só Duas exige três cartas.');
       }
       let recipientId = action.targetId;
       let receivedIds = action.packetIds;

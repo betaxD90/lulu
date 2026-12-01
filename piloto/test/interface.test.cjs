@@ -1,7 +1,7 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
-const {deriveView}=require('../app.js');
+const {deriveView,createSelection,selectHandCard,selectTarget,selectDiscardCard}=require('../app.js');
 
 test('a passagem oculta a mão até confirmação',()=>{
   const state={turn:1,turnNumber:2,hands:[['A'],['B']],pending:null,winner:null};
@@ -35,6 +35,47 @@ test('a interface insere nomes como texto e o descarte público não recebe aç�
   const source=fs.readFileSync(require.resolve('../app.js'),'utf8');
   assert.doesNotMatch(source,/\.innerHTML\s*=/);
   assert.match(source,/player\.append\(node\('strong',[^\n]*name\(playerId\)/);
-  assert.match(source,/const card = node\('span', `card/);
-  assert.doesNotMatch(source,/data-discard/);
+  assert.match(source,/node\(canSelect \? 'button' : 'span'/);
+  assert.match(source,/eligibleDiscard\.has\(entry\.cardId\) && !locked && state\.winner === null/);
+});
+
+test('selecionar uma especial como oferta mantém a ação principal e o alvo escolhido',()=>{
+  let selection=createSelection();
+  selection=selectTarget(selection,2);
+  selection=selectHandCard(selection,'C1',{id:'C1',kind:'action',requirements:{offerCount:2}});
+  selection=selectHandCard(selection,'S1',{id:'S1',kind:'reaction'},new Map());
+  assert.equal(selection.actionId,'C1');assert.deepEqual(selection.offerIds,['S1']);assert.equal(selection.targetId,2);
+});
+
+test('ação principal escolhida depois do alvo não apaga o alvo nem aceita oferta além do limite',()=>{
+  let selection=selectTarget(createSelection(),1);
+  selection=selectHandCard(selection,'T1',{id:'T1',kind:'action',requirements:{offerCount:1}});
+  selection=selectHandCard(selection,'N0-0',{id:'N0-0',kind:'common'},new Map());
+  selection=selectHandCard(selection,'N0-1',{id:'N0-1',kind:'common'},new Map());
+  assert.equal(selection.actionId,'T1');assert.deepEqual(selection.offerIds,['N0-0']);assert.equal(selection.targetId,1);
+});
+
+test('uma oferta incompleta permanece selecionável para corrigir a jogada',()=>{
+  let selection=selectHandCard(createSelection(),'C1',{id:'C1',kind:'action',requirements:{offerCount:2}});
+  selection=selectHandCard(selection,'N0-0',{id:'N0-0',kind:'common'},new Map());
+  assert.equal(selection.actionId,'C1');assert.deepEqual(selection.offerIds,['N0-0']);
+});
+
+test('a seleção mantém saída por descarte sem efeito para qualquer carta da mão',()=>{
+  const selected=selectHandCard(createSelection(),'V1',{id:'V1',kind:'reaction'});
+  assert.equal(selected.discardCardId,'V1');assert.equal(selected.actionId,null);
+});
+
+test('Queima de Arquivo limita a seleção ao máximo do catálogo',()=>{
+  let selection=createSelection();
+  selection=selectDiscardCard(selection,'N0-1',2);
+  selection=selectDiscardCard(selection,'N0-2',2);
+  selection=selectDiscardCard(selection,'N0-3',2);
+  assert.deepEqual(selection.discardIds,['N0-1','N0-2']);
+});
+
+test('a demo prepara as jogadas pela engine sem editar diretamente o turno',()=>{
+  const source=fs.readFileSync(require.resolve('../app.js'),'utf8');
+  assert.match(source,/state = Rules\.applyMove\(state, \{ type: 'discard'/);
+  assert.doesNotMatch(source,/state\.(turn|turnNumber)\s*=/);
 });

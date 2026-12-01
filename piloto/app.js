@@ -12,7 +12,50 @@
     };
   }
 
-  if (typeof module !== 'undefined') module.exports = { deriveView };
+  function createSelection() {
+    return { actionId: null, actionRequirements: null, offerIds: [], commonIds: [], discardIds: [], discardCardId: null, targetId: null };
+  }
+
+  function selectTarget(selection, targetId) {
+    return { ...selection, targetId };
+  }
+
+  function selectHandCard(selection, id, card) {
+    const next = { ...selection, offerIds: [...selection.offerIds], commonIds: [...selection.commonIds], discardIds: [...selection.discardIds] };
+    if (next.actionId) {
+      if (id === next.actionId) return { ...createSelection(), targetId: next.targetId };
+      const offerCount = next.actionRequirements?.offerCount;
+      if (offerCount !== undefined) {
+        next.offerIds = next.offerIds.includes(id) ? next.offerIds.filter(value => value !== id) : next.offerIds.length < offerCount ? [...next.offerIds, id] : next.offerIds;
+        return next;
+      }
+      if (card.kind === 'action' || card.kind === 'attack') {
+        return { ...createSelection(), actionId: id, actionRequirements: card.requirements || {}, targetId: next.targetId };
+      }
+      return { ...createSelection(), discardCardId: id, commonIds: card.kind === 'common' ? [id] : [], targetId: next.targetId };
+    }
+    if (card.kind === 'common') {
+      next.commonIds = next.commonIds.includes(id) ? next.commonIds.filter(value => value !== id) : next.commonIds.length < 2 ? [...next.commonIds, id] : next.commonIds;
+      next.discardCardId = next.commonIds.includes(id) ? id : next.commonIds.at(-1) || null;
+    } else if (card.kind === 'action' || card.kind === 'attack') {
+      next.actionId = id;
+      next.actionRequirements = card.requirements || {};
+      next.commonIds = [];
+      next.discardCardId = null;
+    } else {
+      next.discardCardId = id;
+    }
+    return next;
+  }
+
+  function selectDiscardCard(selection, id, max = 2) {
+    const discardIds = selection.discardIds.includes(id)
+      ? selection.discardIds.filter(value => value !== id)
+      : selection.discardIds.length < max ? [...selection.discardIds, id] : selection.discardIds;
+    return { ...selection, discardIds };
+  }
+
+  if (typeof module !== 'undefined') module.exports = { deriveView, createSelection, selectHandCard, selectTarget, selectDiscardCard };
   if (typeof document === 'undefined' || !root.LuluRules) return;
 
   const Rules = root.LuluRules;
@@ -27,10 +70,10 @@
   let names = [];
   let state = null;
   let locked = true;
-  let selected = [];
-  let selectedDiscard = [];
+  let selection = createSelection();
   let demo = false;
-  let lastEvents = [];
+  let gameEvents = [];
+  let initialEngoleDistribution = [];
 
   const name = playerId => names[playerId] || `Jogador ${playerId + 1}`;
   const cardName = id => {
@@ -66,10 +109,10 @@
     );
     const deck = shuffle(Rules.createDeck());
     state = Rules.createGame({ playerCount: names.length, deck, firstPlayer: Math.floor(Math.random() * names.length) });
+    recordInitialDeal();
     demo = false;
-    selected = [];
-    selectedDiscard = [];
-    lastEvents = [];
+    selection = createSelection();
+    gameEvents = [];
     locked = true;
     byId('setup').hidden = true;
     byId('game').hidden = false;
@@ -88,6 +131,7 @@
     order.push(...deck.filter(card => !used.has(card.id)).map(card => card.id));
     const orderedDeck = order.map(id => deck.find(card => card.id === id));
     state = Rules.createGame({ playerCount: 2, deck: orderedDeck, firstPlayer: 0 });
+    recordInitialDeal();
     for (let index = 0; index < 6; index++) {
       for (let playerId = 0; playerId < 2; playerId++) {
         const cardId = (playerId === 0 ? ana : bia)[index];
@@ -95,14 +139,20 @@
       }
     }
     demo = true;
-    selected = [];
-    selectedDiscard = [];
-    lastEvents = [];
+    selection = createSelection();
+    gameEvents = [];
     locked = true;
     byId('setup').hidden = true;
     byId('game').hidden = false;
     message('');
     render();
+  }
+
+  function recordInitialDeal() {
+    initialEngoleDistribution = state.hands.map((hand, playerId) => ({
+      playerId,
+      cardIds: hand.filter(id => state.cards[id].name === 'Engole o Lixo')
+    }));
   }
 
   function render() {
@@ -134,9 +184,18 @@
     const discard = byId('discard');
     clear(discard);
     const packet = new Set(state.pending?.kind === 'engole' ? state.pending.packetIds : []);
+    const discardAction = selection.actionId ? state.cards[selection.actionId]?.requirements : null;
+    const discardLimit = discardAction?.discardMax || 0;
+    const eligibleDiscard = new Set(discardLimit ? state.discard.slice(-5).map(entry => entry.cardId) : []);
     if (!state.discard.length) discard.append(node('span', '', 'Descarte vazio'));
     state.discard.forEach(entry => {
-      const card = node('span', `card${packet.has(entry.cardId) ? ' highlight' : ''}`, cardName(entry.cardId));
+      const canSelect = eligibleDiscard.has(entry.cardId) && !locked && state.winner === null;
+      const card = node(canSelect ? 'button' : 'span', `card${packet.has(entry.cardId) ? ' highlight' : ''}${selection.discardIds.includes(entry.cardId) ? ' selected' : ''}`, cardName(entry.cardId));
+      if (canSelect) {
+        card.type = 'button';
+        card.dataset.discard = entry.cardId;
+        card.onclick = () => { selection = selectDiscardCard(selection, entry.cardId, discardLimit); render(); focusCard('data-discard', entry.cardId); };
+      }
       card.append(node('small', '', name(entry.playerId)));
       discard.append(card);
     });
@@ -159,12 +218,16 @@
     const result = byId('result');
     if (result) {
       clear(result);
-      lastEvents.forEach(event => {
+      gameEvents.forEach(event => {
         if (event.type !== 'engole-resolvido') return;
         const reaction = event.reactionCardId ? ` · reação: ${cardName(event.reactionCardId)}` : ' · ataque aceito';
         result.append(node('p', '', `Turno ${event.turnNumber}: ${name(event.attackerId)} atacou ${name(event.targetId)}${reaction}. ${name(event.recipientId)} recebeu ${event.receivedIds.map(cardName).join(', ')}.`));
       });
-      if (view.showWinner) result.append(node('strong', '', `${name(state.winner)} venceu.`));
+      if (view.showWinner) {
+        result.append(node('strong', '', `${name(state.winner)} venceu.`));
+        const copies = initialEngoleDistribution.map(entry => `${name(entry.playerId)}: ${entry.cardIds.length ? entry.cardIds.join(', ') : 'nenhuma'}`).join(' · ');
+        result.append(node('p', '', `Distribuição inicial de Engole o Lixo: ${copies}.`));
+      }
       result.hidden = result.childNodes.length === 0;
     }
   }
@@ -176,25 +239,30 @@
     handoff.hidden = !view.showHandoff;
     byId('handoffText').textContent = `Passe para ${name(view.activePlayer)} sem mostrar a mão anterior.`;
     clear(table);
-    if (!view.showPrivate) return;
+    if (!view.showPrivate) {
+      if (view.showHandoff) byId('reveal').focus();
+      return;
+    }
 
     const playerId = view.activePlayer;
     table.append(node('h2', '', `Mão de ${name(playerId)}`));
     const hand = node('div', 'hand');
     state.hands[playerId].forEach(id => {
-      const selectedClass = selected.includes(id) ? ' selected' : '';
+      const selectedClass = selection.actionId === id || selection.offerIds.includes(id) || selection.commonIds.includes(id) ? ' selected' : '';
       const specialClass = state.cards[id].kind !== 'common' ? ' special' : '';
       const button = node('button', `card${specialClass}${selectedClass}`, cardName(id));
       button.type = 'button';
       button.dataset.card = id;
       button.append(node('small', '', state.cards[id].symbol || state.cards[id].kind));
       button.onclick = () => {
-        selected = selected.includes(id) ? selected.filter(value => value !== id) : [...selected, id];
+        selection = selectHandCard(selection, id, state.cards[id]);
         render();
+        focusCard('data-card', id);
       };
       hand.append(button);
     });
     table.append(hand);
+    hand.querySelector('button')?.focus();
     const controls = node('div', 'actions');
     controls.id = 'controls';
     table.append(controls);
@@ -214,12 +282,10 @@
     const hand = state.hands[playerId];
     if (state.pending?.kind === 'engole') {
       addButton(controls, 'Aceitar ataque', () => tryMove({ type: 'accept', playerId }));
-      for (const reactionName of ['Só Duas', 'Volta pro Remetente']) {
-        const reactionId = hand.find(id => state.cards[id].name === reactionName);
-        if (reactionId && (reactionName !== 'Só Duas' || state.pending.packetIds.length >= 3)) {
-          addButton(controls, reactionName, () => tryMove({ type: 'react', playerId, cardId: reactionId }));
-        }
-      }
+      hand.filter(id => {
+        const requirements = state.cards[id].requirements || {};
+        return requirements.reaction && (!requirements.minimumPacket || state.pending.packetIds.length >= requirements.minimumPacket);
+      }).forEach(id => addButton(controls, cardName(id), () => tryMove({ type: 'react', playerId, cardId: id })));
       return;
     }
     if (state.pending?.kind === 'choose') {
@@ -251,23 +317,38 @@
     });
     targetLabel.append(target);
     controls.append(targetLabel);
-    controls.append(node('p', '', 'Para Queima de Arquivo, selecione 1 ou 2 cartas no descarte.'));
-    const cardId = selected.at(-1);
-    const selectedCard = state.cards[cardId];
-    addButton(controls, 'Descartar selecionada', () => tryMove({ type: 'discard', playerId, cardId }), !cardId);
-    addButton(controls, 'Baixar par selecionado', () => tryMove({ type: 'pair', playerId, cardIds: selected.slice(-2) }), selected.length !== 2);
-    addButton(controls, 'Usar especial selecionada', () => playSelected(playerId, target.value), !selectedCard || selectedCard.kind === 'common');
+    target.value = selection.targetId === null ? '' : String(selection.targetId);
+    target.addEventListener('change', () => { selection = selectTarget(selection, target.value === '' ? null : Number(target.value)); });
+    const cardId = selection.actionId || selection.discardCardId || selection.commonIds.at(-1);
+    const selectedAction = selection.actionId ? state.cards[selection.actionId] : null;
+    const actionRequirements = selectedAction?.requirements || {};
+    const hasDiscardAction = actionRequirements.discardMin !== undefined;
+    if (!selectedAction) controls.append(node('p', '', 'Selecione uma carta para descartar sem efeito ou escolha duas comuns do mesmo símbolo para baixar um par.'));
+    if (selectedAction && actionRequirements.offerCount !== undefined) controls.append(node('p', '', `Selecione ${actionRequirements.offerCount} outra(s) carta(s) da sua mão como oferta.`));
+    if (hasDiscardAction) controls.append(node('p', '', `Selecione de ${actionRequirements.discardMin} a ${actionRequirements.discardMax} cartas entre as cinco mais recentes do descarte.`));
+    addButton(controls, 'Descartar sem efeito', () => tryMove({ type: 'discard', playerId, cardId }), !cardId);
+    addButton(controls, 'Baixar par selecionado', () => tryMove({ type: 'pair', playerId, cardIds: selection.commonIds }), selection.commonIds.length !== 2);
+    if (selectedAction) controls.append(node('p', '', `Ação selecionada: ${cardName(selectedAction.id)}.${actionRequirements.target === 'opponent' ? ' Escolha um alvo.' : ''}`));
+    const offersComplete = actionRequirements.offerCount === undefined || selection.offerIds.length === actionRequirements.offerCount;
+    const discardComplete = !hasDiscardAction || (selection.discardIds.length >= actionRequirements.discardMin && selection.discardIds.length <= actionRequirements.discardMax);
+    addButton(controls, 'Usar especial selecionada', () => playSelected(playerId), !selectedAction || !offersComplete || !discardComplete);
   }
 
-  function playSelected(playerId, targetValue) {
-    const cardId = selected.at(-1);
+  function focusCard(attribute, id) {
+    const cards = Array.from(document.querySelectorAll(`[${attribute}]`));
+    cards.find(card => card.dataset[attribute === 'data-card' ? 'card' : 'discard'] === id)?.focus();
+  }
+
+  function playSelected(playerId) {
+    const cardId = selection.actionId;
     const played = state.cards[cardId];
-    const targetId = targetValue === '' ? undefined : Number(targetValue);
-    if (['Engole o Lixo', 'Escolhe Aí', 'Uma de Cada Vez', 'Troca Suja', 'Mostra a Mão'].includes(played.name) && targetId === undefined) {
+    const requirements = played.requirements || {};
+    const targetId = selection.targetId === null ? undefined : selection.targetId;
+    if (requirements.target === 'opponent' && targetId === undefined) {
       message('Escolha um alvo.');
       return;
     }
-    const selectedIds = played.name === 'Troca Suja' ? selected.filter(id => id !== cardId) : played.name === 'Queima de Arquivo' ? selectedDiscard : selected.filter(id => id !== cardId);
+    const selectedIds = requirements.offerCount !== undefined ? selection.offerIds : requirements.discardMax !== undefined ? selection.discardIds : [];
     tryMove({ type: 'play', playerId, cardId, targetId, selectedIds });
   }
 
@@ -278,9 +359,8 @@
   function commit(move) {
     const result = Rules.applyMove(state, move);
     state = result.state;
-    lastEvents = result.events;
-    selected = [];
-    selectedDiscard = [];
+    gameEvents.push(...result.events);
+    selection = createSelection();
     message(state.winner !== null ? `${name(state.winner)} venceu!` : '');
     locked = state.winner === null && (Boolean(state.pending) || move.playerId !== state.turn);
     render();
