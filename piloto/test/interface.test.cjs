@@ -1,7 +1,7 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
-const {deriveView,createSelection,selectHandCard,selectTarget,selectDiscardCard}=require('../app.js');
+const {deriveView,createSelection,selectHandCard,selectTarget,selectDiscardCard,isCardSelected}=require('../app.js');
 
 test('a passagem oculta a mão até confirmação',()=>{
   const state={turn:1,turnNumber:2,hands:[['A'],['B']],pending:null,winner:null};
@@ -37,6 +37,7 @@ test('a interface insere nomes como texto e o descarte público não recebe aç�
   assert.match(source,/player\.append\(node\('strong',[^\n]*name\(playerId\)/);
   assert.match(source,/node\(canSelect \? 'button' : 'span'/);
   assert.match(source,/eligibleDiscard\.has\(entry\.cardId\) && !locked && state\.winner === null/);
+  assert.match(source,/const selectedClass = isCardSelected\(selection, id\)/);
 });
 
 test('selecionar uma especial como oferta mantém a ação principal e o alvo escolhido',()=>{
@@ -63,7 +64,7 @@ test('uma oferta incompleta permanece selecionável para corrigir a jogada',()=>
 
 test('a seleção mantém saída por descarte sem efeito para qualquer carta da mão',()=>{
   const selected=selectHandCard(createSelection(),'V1',{id:'V1',kind:'reaction'});
-  assert.equal(selected.discardCardId,'V1');assert.equal(selected.actionId,null);
+  assert.equal(selected.discardCardId,'V1');assert.equal(selected.actionId,null);assert.equal(isCardSelected(selected,'V1'),true);
 });
 
 test('Queima de Arquivo limita a seleção ao máximo do catálogo',()=>{

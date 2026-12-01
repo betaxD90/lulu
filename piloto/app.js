@@ -55,7 +55,11 @@
     return { ...selection, discardIds };
   }
 
-  if (typeof module !== 'undefined') module.exports = { deriveView, createSelection, selectHandCard, selectTarget, selectDiscardCard };
+  function isCardSelected(selection, id) {
+    return selection.actionId === id || selection.offerIds.includes(id) || selection.commonIds.includes(id) || selection.discardCardId === id;
+  }
+
+  if (typeof module !== 'undefined') module.exports = { deriveView, createSelection, selectHandCard, selectTarget, selectDiscardCard, isCardSelected };
   if (typeof document === 'undefined' || !root.LuluRules) return;
 
   const Rules = root.LuluRules;
@@ -248,7 +252,7 @@
     table.append(node('h2', '', `Mão de ${name(playerId)}`));
     const hand = node('div', 'hand');
     state.hands[playerId].forEach(id => {
-      const selectedClass = selection.actionId === id || selection.offerIds.includes(id) || selection.commonIds.includes(id) ? ' selected' : '';
+      const selectedClass = isCardSelected(selection, id) ? ' selected' : '';
       const specialClass = state.cards[id].kind !== 'common' ? ' special' : '';
       const button = node('button', `card${specialClass}${selectedClass}`, cardName(id));
       button.type = 'button';
