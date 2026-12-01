@@ -1,4 +1,4 @@
-# Ficha de teste · Lulu piloto 0.1
+# Ficha de teste · Lulu piloto 0.2
 
 ## Configuração da sessão
 
@@ -19,7 +19,9 @@
 
 ## Verificação do protótipo
 
-**Checagem automatizada em 30/11/2026:** 22 testes de regras passaram com Node.js. Os dois desfechos da rodada de exemplo foram simulados pela engine. A inspeção visual direta do arquivo local no navegador ainda precisa ser feita manualmente.
+**Checagem automatizada da versão 0.2 em 30/11/2026:** 43 testes de regras e interface passaram com Node.js 24.14.1. `node --check piloto/regras.js` e `node --check piloto/app.js` também passaram. Os dois desfechos da rodada de exemplo foram simulados pela engine. Isso não comprova o fluxo visual pelo botão.
+
+**Checagem manual pendente:** a abertura direta de `index.html` no navegador não foi executada. A política do navegador bloqueou a URL `file:`; a verificação requer uma sessão local autorizada. Não há registro de uma partida completa com pessoas.
 
 
 - [ ] Abrir `index.html` diretamente no navegador.
@@ -34,9 +36,20 @@
 ## Casos montados da especificação
 
 - [x] Pacote e ordem: cenários automatizados do duelo e de quatro pessoas conferem alvos ignorados e ordem.
-- [ ] Limites da reação: duas elegíveis e três elegíveis para Só Duas.
-- [ ] Vitória com efeito pendente: reação final durante Uma de Cada Vez.
+- [x] Limites da reação: duas elegíveis e três elegíveis para Só Duas, verificados nos testes da engine.
+- [x] Vitória com efeito pendente: reação final durante Uma de Cada Vez, verificada nos testes da engine.
 - [x] Ciclo no duelo: E1, E2 e E3 alternados por seis ataques, com retorno ao estado inicial.
+
+## Registro técnico desta revisão
+
+| Verificação | Resultado |
+|---|---|
+| `node --check piloto/regras.js` | Passou |
+| `node --check piloto/app.js` | Passou |
+| `node --test piloto/test/interface.test.cjs piloto/test/regras.test.cjs` | Passou: 43 testes |
+| `git diff --check` | Passou |
+| Abrir o HTML diretamente no navegador e testar por mouse/teclado | Pendente: a política do navegador bloqueou `file:` |
+| Partida embaralhada com 2, 3 e 4 pessoas | Pendente: requer participantes |
 
 ## Conversa ao fim da partida
 
